@@ -91,3 +91,71 @@ die Clip-Erstellung und das Teilen auf externe Social-Media-Konten einzuschränk
 Öffentliche Verfügbarkeit oder ein aktiver Clip-Button ist keine allgemeine
 Weiterveröffentlichungs- oder Monetarisierungslizenz. Erst nach dokumentierter Prüfung
 darf eine Quelle manuell in `channels.txt` aufgenommen werden.
+
+## iOS Creator-App mit PC-Backend (MVP)
+
+Die iOS-App ist ein SwiftUI-Projekt unter `ios/`. Das iPhone dient als Steuerzentrale;
+Videoanalyse, Whisper und Rendering laufen lokal auf dem PC. Der erste Stand unterstützt
+Video-Upload, Jobstart, Jobstatus sowie die Rechtebestätigung in der Clip-Warteschlange.
+
+### PC-Backend starten
+
+1. Installiere Python 3.10+, FFmpeg und die Projektabhängigkeiten:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+2. Erzeuge ein starkes API-Token:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+3. Setze das Token in deiner lokalen Shell (PowerShell):
+
+```powershell
+$env:AUTO_CLIPPER_API_TOKEN="HIER_DEIN_LANGES_TOKEN"
+uvicorn pc_backend:app --host 127.0.0.1 --port 8000
+```
+
+Das Backend bindet standardmäßig nur an localhost. Für den sicheren Fernzugriff
+Tailscale Serve mit HTTPS vor den lokalen Port 8000 schalten und die angezeigte
+private Tailnet-HTTPS-Adresse in der iOS-App eintragen. **Keine Router-Portfreigabe
+und kein öffentliches Exponieren des Backend-Ports.** Das API-Token gehört nur in
+die iPhone-App-Einstellungen (Keychain) und die lokale PC-Umgebung, niemals ins Git.
+
+Videos werden unter `media/inbox/` abgelegt; Clips und Warteschlange bleiben lokal.
+Der Jobstatus ist im aktuellen MVP bis zum Neustart des Backend-Prozesses im Speicher.
+Die Rechtebestätigung bleibt ein separater, bewusster Schritt; eine App-Freigabe
+beweist nicht selbst die Rechtslage.
+
+### iOS-App bauen
+
+Voraussetzungen: macOS, Xcode 15 oder neuer und XcodeGen. Im Ordner `ios/`:
+
+```bash
+brew install xcodegen
+cd ios
+xcodegen generate
+open AutoClipper.xcodeproj
+```
+
+In Xcode ein eigenes Signing Team auswählen und die App auf einem iPhone oder Simulator
+starten. Unter Einstellungen die private HTTPS-Adresse des PCs und das API-Token
+hinterlegen. Für TestFlight/App-Store-Verteilung werden ein Apple Developer Account,
+Signing und ein abschließender Geräte-/Datenschutztest benötigt.
+
+### NVIDIA RTX
+
+Die bestehende Analyse kann Whisper auf CUDA ausführen, wenn eine passende
+CUDA-fähige PyTorch/CTranslate2-Umgebung eingerichtet ist. Das aktuelle Rendering
+verwendet noch FFmpeg/libx264 als kompatiblen Standard. NVENC-Hardware-Encoding
+und GPU-gestützte Verarbeitung sind als nächster Performance-Schritt vorgesehen;
+sie werden nicht allein durch den Besitz einer RTX-Karte automatisch aktiviert.
+
+### Backend-Tests
+
+```bash
+python -m unittest tests.test_pc_backend -v
+```
