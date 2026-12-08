@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import re
+import tempfile
 import subprocess
 import sys
 import urllib.parse
@@ -442,7 +443,9 @@ def update_approval_queue(queue_path: Path, specs: List[ClipSpec], streamer: str
         raise ValueError("Freigabewarteschlange muss ein Objekt mit einer clips-Liste sein")
 
     clips = queue.setdefault("clips", [])
-    existing_ids = {str(item.get("clip_id")) for item in clips if isinstance(item, dict) and item.get("clip_id")}
+    if any(not isinstance(item, dict) for item in clips):
+        raise ValueError("Jeder Eintrag in der Freigabewarteschlange muss ein Objekt sein")
+    existing_ids = {str(item.get("clip_id")) for item in clips if item.get("clip_id")}
     added = 0
     source_key = str(source_video.resolve())
     for spec in specs:
@@ -470,9 +473,18 @@ def update_approval_queue(queue_path: Path, specs: List[ClipSpec], streamer: str
         added += 1
 
     queue_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = queue_path.with_suffix(queue_path.suffix + ".tmp")
-    temporary.write_text(json.dumps(queue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(queue_path)
+    temporary_name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=queue_path.parent, prefix=f".{queue_path.name}.", suffix=".tmp", delete=False) as temporary:
+            temporary_name = temporary.name
+            json.dump(queue, temporary, ensure_ascii=False, indent=2)
+            temporary.write("\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_name, queue_path)
+    finally:
+        if temporary_name and os.path.exists(temporary_name):
+            os.unlink(temporary_name)
     return added
 
 
@@ -549,14 +561,11 @@ def main() -> int:
         logger.info("Manifest gespeichert: %s (%d Clips)", manifest_path, len(specs))
         if args.dry_run:
             return 0
-        rendered_specs: List[ClipSpec] = []
         for spec in specs:
             logger.info("Rendere Clip #%d (%.1f-%.1fs)", spec.index, spec.start, spec.end)
             render_clip(args.input_video, spec, cfg)
-            rendered_specs.append(spec)
-
-        added = update_approval_queue(args.queue_file, rendered_specs, args.streamer, args.input_video)
-        logger.info("%d gerenderte Clips zur Freigabewarteschlange hinzugefügt: %s", added, args.queue_file)
+            added = update_approval_queue(args.queue_file, [spec], args.streamer, args.input_video)
+            logger.info("Clip #%d gerendert; %d neuer Eintrag in %s", spec.index, added, args.queue_file)
         return 0
     except (RuntimeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         logger.error("Verarbeitung abgebrochen: %s", exc)
