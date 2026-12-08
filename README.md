@@ -68,8 +68,8 @@ Creative Commons gekennzeichnet sind. Sie lädt **nichts** herunter und schaltet
 automatisch frei:
 
 ```bash
-python source_discovery.py
-python source_discovery.py --query "GTA 6 gameplay" --query "GTA VI streamer highlights" --max-results 20
+python auto_clipper.py --discover-sources
+python auto_clipper.py --discover-sources --source-query "GTA 6 gameplay" --source-query "GTA VI streamer highlights" --source-results 20
 ```
 
 Ergebnis: `source_candidates.json`. Jeder Treffer bleibt auf
