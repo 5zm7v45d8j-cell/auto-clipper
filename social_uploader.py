@@ -45,10 +45,13 @@ def save_queue_merged(path: Path, updates: Dict[str, Dict]) -> None:
         clip = by_id.get(clip_id)
         if not clip:
             continue
-        if update.get("_live_approved") is True:
-            clip["uploaded_targets"] = sorted(set(update.get("uploaded_targets", [])))
-            if set(update.get("requested_platforms", [])).issubset(set(clip.get("uploaded_targets", []))):
-                clip["approval_status"] = "uploaded"
+        if clip.get("approval_status") != "approved" or clip.get("rights_confirmed") is not True:
+            continue
+        targets = set(clip.get("uploaded_targets", [])) | set(update.get("uploaded_targets", []))
+        clip["uploaded_targets"] = sorted(targets)
+        requested = set(update.get("requested_platforms", []))
+        if requested and requested.issubset(targets):
+            clip["approval_status"] = "uploaded"
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(live, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     temporary.replace(path)
