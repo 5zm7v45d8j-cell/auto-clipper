@@ -5,14 +5,17 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import Any, List, Optional
+from urllib.parse import urlparse
+
+BASE_DIR = Path(__file__).resolve().parent
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ClipPipeline")
 
 
 def approved_channels(path: Path) -> List[str]:
-    """Return only explicitly approved YouTube channel URLs."""
+    """Return only explicitly approved AND rights-confirmed YouTube channel URLs."""
     if not path.exists():
         return []
 
@@ -21,12 +24,24 @@ def approved_channels(path: Path) -> List[str]:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        if "|approved=true" not in line:
-            logger.warning("Kanal ohne Freigabe übersprungen: %s", line)
+        fields = [part.strip() for part in line.split("|")]
+        url = fields[0]
+        flags = {}
+        for field in fields[1:]:
+            if "=" in field:
+                key, value = field.split("=", 1)
+                flags[key.strip().lower()] = value.strip().lower()
+        if flags.get("approved") != "true" or flags.get("rights_confirmed") != "true":
+            logger.warning("Kanal ohne vollständige Freigabe/Rechte übersprungen: %s", line)
             continue
-        url = line.split("|", 1)[0].strip()
-        if url:
-            channels.append(url)
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or (parsed.hostname or "").lower() not in {
+            "youtube.com", "www.youtube.com", "m.youtube.com"
+        } or not parsed.path or parsed.path == "/":
+            logger.warning("Ungültige YouTube-Kanal-URL übersprungen: %s", url)
+            continue
+        if url.rstrip("/") not in channels:
+            channels.append(url.rstrip("/"))
     return channels
 
 
@@ -80,23 +95,26 @@ def search_via_ytdlp(channel_url: str, max_results: int) -> List[dict]:
 
 
 def download_video(url: str, output_dir: Path) -> Optional[Path]:
+    """Download one video and return its exact final path, not a possibly stale glob."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    template = str(output_dir / "%(title)s-%(id)s.%(ext)s")
+    template = str(output_dir / "%(id)s.%(ext)s")
     cmd = [
-        "yt-dlp",
-        "--no-playlist",
-        "--format", "bv*+ba/b",
-        "--merge-output-format", "mp4",
-        "--output", template,
-        url,
+        "yt-dlp", "--no-playlist", "--format", "bv*+ba/b",
+        "--merge-output-format", "mp4", "--output", template,
+        "--print", "after_move:filepath", url,
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         logger.error("Download fehlgeschlagen: %s", proc.stderr[-1000:])
         return None
-
-    candidates = sorted(output_dir.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
-    return candidates[0] if candidates else None
+    for raw_path in reversed(proc.stdout.splitlines()):
+        candidate = Path(raw_path.strip())
+        if not candidate.is_absolute():
+            candidate = output_dir / candidate
+        if candidate.is_file():
+            return candidate.resolve()
+    logger.error("yt-dlp meldete Erfolg, aber der finale Dateipfad wurde nicht gefunden.")
+    return None
 
 
 def anthropic_rank_manifest(manifest_path: Path, title: str) -> Optional[List[int]]:
@@ -139,14 +157,15 @@ def anthropic_rank_manifest(manifest_path: Path, title: str) -> Optional[List[in
 
 def run_clipper(video: Path, clips_dir: Path, dry_run: bool) -> Optional[Path]:
     cmd = [
-        "python", "auto_clipper.py", str(video),
+        sys.executable, str(BASE_DIR / "auto_clipper.py"), str(video),
         "-o", str(clips_dir),
         "--min-len", "30",
         "--max-len", "90",
+        "--threshold", str(min_score),
     ]
     if dry_run:
         cmd.append("--dry-run")
-    proc = subprocess.run(cmd)
+    proc = subprocess.run(cmd, cwd=BASE_DIR)
     if proc.returncode != 0:
         return None
     manifest = clips_dir / "manifest.json"
@@ -162,15 +181,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-videos", type=int, default=3, help="Neueste Videos pro Kanal")
     parser.add_argument("--clips", type=int, default=6, help="Gewünschte Anzahl Clips")
     parser.add_argument("--min-score", type=float, default=0.62, help="Lokale Score-Schwelle")
-    parser.add_argument("--dry-run", action="store_true", help="Nur herunterladen und analysieren; keine neuen Videoclips rendern")
+    parser.add_argument("--queue", type=Path, default=Path("pending_approval.json"), help="Manuelle Freigabe-Queue")
+    parser.add_argument("--dry-run", action="store_true", help="Nur analysieren; keine neuen Videoclips rendern")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
+    if not 1 <= args.max_videos <= 20 or not 0 <= args.min_score <= 1:
+        logger.error("--max-videos muss 1-20 und --min-score 0-1 sein.")
+        return 2
+    args.channels = args.channels if args.channels.is_absolute() else BASE_DIR / args.channels
+    args.downloads = args.downloads if args.downloads.is_absolute() else BASE_DIR / args.downloads
+    args.output = args.output if args.output.is_absolute() else BASE_DIR / args.output
+    args.queue = args.queue if args.queue.is_absolute() else BASE_DIR / args.queue
     channels = approved_channels(args.channels)
     if not channels:
-        logger.error("Keine freigegebenen Kanäle gefunden. Nutze URL|approved=true in %s", args.channels)
+        logger.error("Keine freigegebenen Kanäle gefunden. Nutze URL|approved=true|rights_confirmed=true in %s", args.channels)
         return 2
 
     if not args.once:
@@ -188,7 +215,7 @@ def main() -> int:
                 continue
 
             clips_dir = args.output / downloaded.stem
-            manifest = run_clipper(downloaded, clips_dir, args.dry_run)
+            manifest = run_clipper(downloaded, clips_dir, args.dry_run, args.min_score)
             if manifest:
                 ranked = anthropic_rank_manifest(manifest, video.get("title", downloaded.stem))
                 logger.info("Manifest: %s | Anthropic-Ranking: %s", manifest, ranked)
