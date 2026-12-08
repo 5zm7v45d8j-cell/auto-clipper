@@ -1,20 +1,35 @@
-## Queue-Uploader
+## Queue uploader: safe workflow
 
-`social_uploader.py` lädt ausschließlich Clips, deren Status `approved` und deren
-`rights_confirmed`-Feld `true` ist. Standardmäßig ist das Programm ein Dry-Run;
-erst `--upload` startet die Uploadversuche.
+The uploader is deliberately **dry-run first**. It accepts only queue entries with
+both `approval_status="approved"` and `rights_confirmed=true`.
+
+### Recommended operator workflow
 
 ```bash
-python social_uploader.py --dry-run
-python social_uploader.py --upload --yt-privacy private
-python social_uploader.py --upload --platforms tiktok
+python tagesablauf.py generieren ./recordings/authorized-vod.mp4 --streamer "Creator" --queue ./state/pending_approval.json
+python tagesablauf.py pruefen --queue ./state/pending_approval.json
+python tagesablauf.py status --queue ./state/pending_approval.json
+python tagesablauf.py trockenlauf --queue ./state/pending_approval.json
+python tagesablauf.py hochladen --platforms youtube tiktok --queue ./state/pending_approval.json
 ```
 
-YouTube verwendet standardmäßig `private`. TikTok verwendet standardmäßig den
-Inbox/Draft-Endpunkt; `--tiktok-direct` ist nur für direktes Posten vorgesehen.
-Zugangsdaten werden über `YOUTUBE_ACCESS_TOKEN` und `TIKTOK_ACCESS_TOKEN`
-gelesen und gehören nicht ins Repository.
+YouTube remains private by default. TikTok uses its inbox/draft endpoint unless
+direct posting is explicitly enabled in the uploader.
 
-Vor dem Speichern liest der Uploader die Warteschlange erneut ein und aktualisiert
-nur erkannte Clip-IDs. Damit werden Status und Listen aus gleichzeitigen Änderungen
-nicht pauschal überschrieben.
+### Queue guarantees
+
+- Generated clips enter as `pending_approval`, with `rights_confirmed=false`.
+- Re-running generation is idempotent for the same source and output path.
+- Each successful render is queued immediately; a later render failure does not
+  discard earlier completed clips.
+- Queue writes use a same-directory temporary file, flush data, and atomically
+  replace the target.
+- The uploader re-reads approval and rights immediately before each platform request.
+- A completed remote upload is recorded even if approval is revoked mid-flight,
+  preventing duplicate retries. The clip is marked fully uploaded only if live
+  approval and rights confirmation still hold.
+
+Atomic replacement protects against partially written JSON files. It is not a
+cross-process transaction or distributed lock; run only one uploader process per
+queue at a time. Store credentials in environment variables or a secret manager,
+never in Git.
