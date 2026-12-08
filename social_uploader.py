@@ -35,6 +35,8 @@ def load_queue(path: Path) -> dict:
         raise ValueError(f"Ungültige Warteschlange: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("clips", []), list):
         raise ValueError("Warteschlange muss ein Objekt mit einer clips-Liste sein")
+    if any(not isinstance(clip, dict) for clip in data.get("clips", [])):
+        raise ValueError("Jeder Warteschlangeneintrag muss ein Objekt sein")
     return data
 
 
@@ -234,7 +236,7 @@ def main() -> int:
         if "youtube" in requested and "youtube" not in targets_done:
             if not clip_is_uploadable(args.queue, clip_id):
                 logger.warning("Clip %s nicht mehr freigegeben; Upload gestoppt", clip_id)
-                continue
+                break
             if not yt_token:
                 logger.warning("YOUTUBE_ACCESS_TOKEN fehlt – YouTube übersprungen")
             else:
