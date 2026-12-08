@@ -13,10 +13,21 @@ class SocialUploaderTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 social_uploader.load_queue(path)
 
+    def test_save_queue_does_not_update_if_rights_were_revoked(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "queue.json"
+            path.write_text('{"clips":[{"clip_id":"a","approval_status":"approved","rights_confirmed":false,"uploaded_targets":[]}]}', encoding="utf-8")
+            social_uploader.save_queue_merged(path, {
+                "a": {"uploaded_targets": ["youtube"], "requested_platforms": ["youtube"]}
+            })
+            clip = social_uploader.load_queue(path)["clips"][0]
+            self.assertEqual(clip["approval_status"], "approved")
+            self.assertEqual(clip["uploaded_targets"], [])
+
     def test_save_queue_merges_without_replacing_clip_status(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "queue.json"
-            path.write_text('{"clips":[{"clip_id":"a","approval_status":"approved","uploaded_targets":[]}]}', encoding="utf-8")
+            path.write_text('{"clips":[{"clip_id":"a","approval_status":"approved","rights_confirmed":true,"uploaded_targets":[]}]}', encoding="utf-8")
             social_uploader.save_queue_merged(path, {
                 "a": {
                     "_live_approved": True,
