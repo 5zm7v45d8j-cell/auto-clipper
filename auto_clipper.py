@@ -151,6 +151,95 @@ def search_youtube(api_cfg: APIConfig, query: str, max_results: int = 10) -> Lis
     return results
 
 
+
+DEFAULT_SOURCE_QUERIES = [
+    "GTA 6 gameplay",
+    "GTA VI funny moments",
+    "GTA 6 streamer highlights",
+    "GTA 6 live gameplay",
+]
+
+
+def discover_reusable_youtube_sources(
+    api_cfg: APIConfig,
+    queries: List[str],
+    max_results: int = 10,
+) -> List[Dict[str, object]]:
+    """Find YouTube videos labelled Creative Commons; never treats the label as final clearance."""
+    if not api_cfg.youtube_api_key:
+        logger.error("YOUTUBE_API_KEY fehlt – Quellensuche nicht möglich.")
+        return []
+
+    discovered: Dict[str, Dict[str, object]] = {}
+    for query in queries:
+        params = urllib.parse.urlencode({
+            "part": "snippet",
+            "q": query,
+            "type": "video",
+            "videoLicense": "creativeCommon",
+            "order": "viewCount",
+            "maxResults": max(1, min(50, max_results)),
+            "key": api_cfg.youtube_api_key,
+        })
+        request = urllib.request.Request(
+            "https://www.googleapis.com/youtube/v3/search?" + params,
+            headers={"Accept": "application/json", "User-Agent": "AutoClipper/1.0"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            logger.warning("Quellensuche für %r fehlgeschlagen: %s", query, exc)
+            continue
+
+        for item in payload.get("items", []):
+            video_id = (item.get("id") or {}).get("videoId")
+            if not video_id:
+                continue
+            snippet = item.get("snippet") or {}
+            discovered.setdefault(video_id, {
+                "video_id": video_id,
+                "url": f"https://www.youtube.com/watch?v={video_id}",
+                "title": snippet.get("title", ""),
+                "channel": snippet.get("channelTitle", ""),
+                "channel_id": snippet.get("channelId", ""),
+                "published_at": snippet.get("publishedAt", ""),
+                "discovery_query": query,
+                "platform_license_label": "creativeCommon",
+                "rights_status": "review_required",
+                "download_allowed": False,
+                "review_note": (
+                    "Creative-Commons-Kennzeichnung gefunden. Vor Nutzung Uploader-Berechtigung, "
+                    "Drittmaterial, Lizenzbedingungen, Namensnennung und kommerzielle Nutzung prüfen."
+                ),
+            })
+    return list(discovered.values())
+
+
+def save_source_candidates(candidates: List[Dict[str, object]], output_path: Path) -> None:
+    """Atomically persist candidate metadata; candidates are never auto-approved."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "policy": "Search results are leads, not proof of rights. Manual clearance is required.",
+        "candidates": candidates,
+    }
+    temporary_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=output_path.parent,
+            prefix=f".{output_path.name}.", suffix=".tmp", delete=False,
+        ) as temporary:
+            temporary_name = temporary.name
+            json.dump(payload, temporary, ensure_ascii=False, indent=2)
+            temporary.write("\\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_name, output_path)
+    finally:
+        if temporary_name and os.path.exists(temporary_name):
+            os.unlink(temporary_name)
+
+
 def research_current_topic(api_cfg: APIConfig, topic: str) -> Dict[str, object]:
     """Use Gemini with Google Search grounding; return research text and source metadata."""
     if not api_cfg.gemini_api_key:
@@ -497,6 +586,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-len", type=float, default=90.0)
     parser.add_argument("--threshold", type=float, default=0.60)
     parser.add_argument("--topic", default="GTA 6", help="Aktuelles Thema für Gemini Search Grounding")
+    parser.add_argument("--discover-sources", action="store_true", help="Suche nach YouTube-Videos mit Creative-Commons-Kennzeichnung (nur Metadaten)")
+    parser.add_argument("--source-query", action="append", dest="source_queries", help="Suchbegriff für Quellensuche; mehrfach verwendbar")
+    parser.add_argument("--source-results", type=int, default=10, help="Treffer pro Suchbegriff (1-50)")
+    parser.add_argument("--source-output", type=Path, default=Path("source_candidates.json"), help="Datei für manuell zu prüfende Quellkandidaten")
     parser.add_argument("--no-research", action="store_true", help="Gemini-Webrecherche überspringen")
     parser.add_argument("--no-transcript", action="store_true", help="Whisper-Transkription überspringen")
     parser.add_argument("--no-vertical", action="store_true")
@@ -515,6 +608,17 @@ def main() -> int:
         print("=== Deutschland ===")
         for name, url in DE_STREAMERS.items(): print(f"- {name}: {url}")
         return 0
+    if args.discover_sources:
+        if not 1 <= args.source_results <= 50:
+            logger.error("--source-results muss zwischen 1 und 50 liegen.")
+            return 2
+        api_cfg = APIConfig()
+        queries = args.source_queries or DEFAULT_SOURCE_QUERIES
+        candidates = discover_reusable_youtube_sources(api_cfg, queries, args.source_results)
+        save_source_candidates(candidates, args.source_output)
+        logger.info("%d Quellkandidaten gespeichert: %s", len(candidates), args.source_output)
+        logger.info("Alle Treffer bleiben ungeprüft; es wurden keine Videos heruntergeladen.")
+        return 0 if api_cfg.youtube_api_key else 2
     if args.input_video is None:
         logger.error("Lokale Video-Datei erforderlich. Nutzung: python auto_clipper.py video.mp4")
         return 2
