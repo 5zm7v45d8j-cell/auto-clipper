@@ -60,3 +60,27 @@ python -m unittest discover -s tests
 ```
 
 Die Integration benötigt lokale Laufzeit, Plattform-OAuth und Freigaben; diese API-/Medientests müssen in deiner Umgebung durchgeführt werden.
+
+## Automatische Quellensuche (GTA 6 / Gaming)
+
+Die Quellensuche findet YouTube-Metadaten zu GTA 6 und Gaming-Videos, die von YouTube als
+Creative Commons gekennzeichnet sind. Sie lädt **nichts** herunter und schaltet keine Quelle
+automatisch frei:
+
+```bash
+python source_discovery.py
+python source_discovery.py --query "GTA 6 gameplay" --query "GTA VI streamer highlights" --max-results 20
+```
+
+Ergebnis: `source_candidates.json`. Jeder Treffer bleibt auf
+`rights_status=review_required` und `download_allowed=false`. Vor einer Verarbeitung
+müssen Uploader-Identität, Rechte an Musik/Gameplay/sonstigen Drittinhalten, Lizenzbedingungen
+und kommerzielle Nutzung geprüft werden. Eine Creative-Commons-Kennzeichnung allein ist
+keine Garantie, dass alle Bestandteile des Videos freigegeben sind.
+
+Für Streamer-Kanäle ist eine ausdrückliche schriftliche Erlaubnis für Bearbeitung,
+Plattformen, Monetarisierung und Laufzeit erforderlich. Twitch erlaubt Streamern,
+die Clip-Erstellung und das Teilen auf externe Social-Media-Konten einzuschränken.
+Öffentliche Verfügbarkeit oder ein aktiver Clip-Button ist keine allgemeine
+Weiterveröffentlichungs- oder Monetarisierungslizenz. Erst nach dokumentierter Prüfung
+darf eine Quelle manuell in `channels.txt` aufgenommen werden.
