@@ -60,14 +60,18 @@ final class APIClient {
         return request
     }
 
-    private func send<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
-        let (data, response) = try await session.data(for: request)
+    private func decode<T: Decodable>(_ data: Data, response: URLResponse, as type: T.Type) throws -> T {
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             throw APIError.server(payload?["detail"] as? String ?? "PC-Backend meldet HTTP \(http.statusCode).")
         }
         return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    private func send<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
+        let (data, response) = try await session.data(for: request)
+        return try decode(data, response: response, as: type)
     }
 
     func jobs() async throws -> [Job] {
@@ -80,15 +84,29 @@ final class APIClient {
         return payload.clips
     }
 
-    func uploadAndStart(video: Data, title: String, topic: String) async throws {
+    func uploadAndStart(videoURL: URL, title: String, topic: String) async throws {
         let boundary = "Boundary-\(UUID().uuidString)"
-        var body = Data()
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"creator-video.mp4\"\r\n".data(using: .utf8)!)
-        body.append("Content-Type: video/mp4\r\n\r\n".data(using: .utf8)!)
-        body.append(video)
-        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
-        let uploaded = try await send(request(path: "media/upload", method: "POST", body: body, contentType: "multipart/form-data; boundary=\(boundary)"), as: UploadedMedia.self)
+        let multipartURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("autoclipper-\(UUID().uuidString).multipart")
+        let filename = videoURL.lastPathComponent.replacingOccurrences(of: "\"", with: "")
+        let mime = videoURL.pathExtension.lowercased() == "mov" ? "video/quicktime" : "video/mp4"
+        FileManager.default.createFile(atPath: multipartURL.path, contents: nil)
+        defer { try? FileManager.default.removeItem(at: multipartURL) }
+
+        let output = try FileHandle(forWritingTo: multipartURL)
+        let input = try FileHandle(forReadingFrom: videoURL)
+        defer { try? output.close(); try? input.close() }
+        let header = "--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: \(mime)\r\n\r\n"
+        try output.write(contentsOf: Data(header.utf8))
+        while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+            try output.write(contentsOf: chunk)
+        }
+        try output.write(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
+        try output.close()
+
+        let uploadRequest = request(path: "media/upload", method: "POST", contentType: "multipart/form-data; boundary=\(boundary)")
+        let (data, response) = try await session.upload(for: uploadRequest, fromFile: multipartURL)
+        let uploaded = try decode(data, response: response, as: UploadedMedia.self)
         let payload: [String: Any] = ["media_id": uploaded.media_id, "title": title, "topic": topic, "threshold": 0.62]
         let json = try JSONSerialization.data(withJSONObject: payload)
         _ = try await send(request(path: "jobs", method: "POST", body: json, contentType: "application/json"), as: Job.self)
