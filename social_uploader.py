@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -45,16 +46,34 @@ def save_queue_merged(path: Path, updates: Dict[str, Dict]) -> None:
         clip = by_id.get(clip_id)
         if not clip:
             continue
-        if clip.get("approval_status") != "approved" or clip.get("rights_confirmed") is not True:
-            continue
         targets = set(clip.get("uploaded_targets", [])) | set(update.get("uploaded_targets", []))
         clip["uploaded_targets"] = sorted(targets)
         requested = set(update.get("requested_platforms", []))
-        if requested and requested.issubset(targets):
+        still_approved = clip.get("approval_status") == "approved" and clip.get("rights_confirmed") is True
+        if still_approved and requested and requested.issubset(targets):
             clip["approval_status"] = "uploaded"
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(live, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    temporary.replace(path)
+
+    temporary_name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False) as temporary:
+            temporary_name = temporary.name
+            json.dump(live, temporary, indent=2, ensure_ascii=False)
+            temporary.write("\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_name, path)
+    finally:
+        if temporary_name and os.path.exists(temporary_name):
+            os.unlink(temporary_name)
+
+
+def clip_is_uploadable(path: Path, clip_id: str) -> bool:
+    """Re-check approval immediately before each external upload request."""
+    live = load_queue(path)
+    for clip in live.get("clips", []):
+        if clip.get("clip_id") == clip_id:
+            return clip.get("approval_status") == "approved" and clip.get("rights_confirmed") is True
+    return False
 
 
 def json_response(response) -> dict:
@@ -213,6 +232,9 @@ def main() -> int:
             continue
 
         if "youtube" in requested and "youtube" not in targets_done:
+            if not clip_is_uploadable(args.queue, clip_id):
+                logger.warning("Clip %s nicht mehr freigegeben; Upload gestoppt", clip_id)
+                continue
             if not yt_token:
                 logger.warning("YOUTUBE_ACCESS_TOKEN fehlt – YouTube übersprungen")
             else:
@@ -224,6 +246,9 @@ def main() -> int:
                     logger.error("YouTube fehlgeschlagen: %s", exc)
 
         if "tiktok" in requested and "tiktok" not in targets_done:
+            if not clip_is_uploadable(args.queue, clip_id):
+                logger.warning("Clip %s nicht mehr freigegeben; Upload gestoppt", clip_id)
+                continue
             if not tt_token:
                 logger.warning("TIKTOK_ACCESS_TOKEN fehlt – TikTok übersprungen")
             else:
@@ -235,7 +260,6 @@ def main() -> int:
                     logger.error("TikTok fehlgeschlagen: %s", exc)
 
         updates[clip_id] = {
-            "_live_approved": True,
             "uploaded_targets": sorted(targets_done),
             "requested_platforms": sorted(requested),
         }
