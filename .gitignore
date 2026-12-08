@@ -7,3 +7,4 @@ clips_out/
 downloads/
 __pycache__/
 .pytest_cache/
+media/
