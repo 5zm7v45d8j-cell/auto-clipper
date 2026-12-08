@@ -199,10 +199,11 @@ struct ContentView: View {
         isWorking = true
         defer { isWorking = false; selection = nil }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
+            guard let pickedVideo = try await item.loadTransferable(type: PickedVideo.self) else {
                 throw APIError.server("Video konnte nicht gelesen werden.")
             }
-            try await client.uploadAndStart(video: data, title: title, topic: topic)
+            defer { try? FileManager.default.removeItem(at: pickedVideo.url) }
+            try await client.uploadAndStart(videoURL: pickedVideo.url, title: title, topic: topic)
             await refresh()
             message = "Video übertragen. Der PC hat den Clip-Job gestartet."
         } catch { message = error.localizedDescription }
