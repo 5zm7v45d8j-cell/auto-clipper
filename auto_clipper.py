@@ -231,7 +231,7 @@ def save_source_candidates(candidates: List[Dict[str, object]], output_path: Pat
         ) as temporary:
             temporary_name = temporary.name
             json.dump(payload, temporary, ensure_ascii=False, indent=2)
-            temporary.write("\\n")
+            temporary.write("\n")
             temporary.flush()
             os.fsync(temporary.fileno())
         os.replace(temporary_name, output_path)
