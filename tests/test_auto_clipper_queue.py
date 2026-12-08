@@ -25,6 +25,13 @@ class ApprovalQueueTests(unittest.TestCase):
             self.assertIs(queue["clips"][0]["rights_confirmed"], False)
             self.assertEqual(queue["clips"][0]["uploaded_targets"], [])
 
+    def test_rejects_non_object_queue_entries(self):
+        with TemporaryDirectory() as temp:
+            queue_path = Path(temp) / "queue.json"
+            queue_path.write_text('{"clips":["invalid"]}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                update_approval_queue(queue_path, [self.make_spec()], "Streamer", Path(temp) / "source.mp4")
+
     def test_rerun_does_not_duplicate_or_reset_existing_decision(self):
         with TemporaryDirectory() as temp:
             queue_path = Path(temp) / "queue.json"
