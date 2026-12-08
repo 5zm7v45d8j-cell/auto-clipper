@@ -164,10 +164,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--downloads", type=Path, default=Path("downloads"), help="Download-Zielordner")
     parser.add_argument("--output", type=Path, default=Path("clips_out"), help="Clip-Zielordner")
     parser.add_argument("--max-videos", type=int, default=3, help="Neueste Videos pro Kanal")
-    parser.add_argument("--clips", type=int, default=6, help="Gewünschte Anzahl Clips")
     parser.add_argument("--min-score", type=float, default=0.62, help="Lokale Score-Schwelle")
     parser.add_argument("--queue", type=Path, default=Path("pending_approval.json"), help="Manuelle Freigabe-Queue")
-    parser.add_argument("--dry-run", action="store_true", help="Nur analysieren; keine neuen Videoclips rendern")
+    parser.add_argument("--dry-run", action="store_true", help="Videos herunterladen und analysieren, aber keine Clips rendern")
     return parser.parse_args()
 
 
