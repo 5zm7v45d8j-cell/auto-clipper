@@ -155,7 +155,7 @@ def anthropic_rank_manifest(manifest_path: Path, title: str) -> Optional[List[in
         return None
 
 
-def run_clipper(video: Path, clips_dir: Path, dry_run: bool) -> Optional[Path]:
+def run_clipper(video: Path, clips_dir: Path, dry_run: bool, min_score: float = 0.62, queue_file: Optional[Path] = None) -> Optional[Path]:
     cmd = [
         sys.executable, str(BASE_DIR / "auto_clipper.py"), str(video),
         "-o", str(clips_dir),
@@ -163,6 +163,8 @@ def run_clipper(video: Path, clips_dir: Path, dry_run: bool) -> Optional[Path]:
         "--max-len", "90",
         "--threshold", str(min_score),
     ]
+    if queue_file is not None:
+        cmd.extend(["--queue-file", str(queue_file)])
     if dry_run:
         cmd.append("--dry-run")
     proc = subprocess.run(cmd, cwd=BASE_DIR)
@@ -215,7 +217,7 @@ def main() -> int:
                 continue
 
             clips_dir = args.output / downloaded.stem
-            manifest = run_clipper(downloaded, clips_dir, args.dry_run, args.min_score)
+            manifest = run_clipper(downloaded, clips_dir, args.dry_run, args.min_score, args.queue)
             if manifest:
                 ranked = anthropic_rank_manifest(manifest, video.get("title", downloaded.stem))
                 logger.info("Manifest: %s | Anthropic-Ranking: %s", manifest, ranked)
