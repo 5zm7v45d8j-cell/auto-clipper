@@ -249,9 +249,8 @@ def main() -> int:
 
         if "tiktok" in requested and "tiktok" not in targets_done:
             if not clip_is_uploadable(args.queue, clip_id):
-                logger.warning("Clip %s nicht mehr freigegeben; Upload gestoppt", clip_id)
-                continue
-            if not tt_token:
+                logger.warning("Clip %s nicht mehr freigegeben; TikTok-Upload gestoppt", clip_id)
+            elif not tt_token:
                 logger.warning("TIKTOK_ACCESS_TOKEN fehlt – TikTok übersprungen")
             else:
                 try:
