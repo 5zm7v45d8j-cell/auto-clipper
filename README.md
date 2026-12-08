@@ -157,5 +157,5 @@ sie werden nicht allein durch den Besitz einer RTX-Karte automatisch aktiviert.
 ### Backend-Tests
 
 ```bash
-python -m unittest tests.test_pc_backend -v
+python -m unittest discover -s tests -p test_pc_backend.py -v
 ```
