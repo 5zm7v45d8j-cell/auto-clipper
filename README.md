@@ -31,7 +31,14 @@ https://www.youtube.com/@your_authorized_channel|approved=true|rights_confirmed=
 twitch|your_authorized_login|rights_confirmed=true
 ```
 
-YouTube-VOD-Recherche/Verarbeitung kann über `clip_pipeline.py --once` gestartet werden. Ein API-Key dient der Metadatensuche; er ist keine Upload-Autorisierung.
+YouTube-VOD-Recherche/Verarbeitung kann über die Pipeline gestartet werden. Ein API-Key ist dafür nicht erforderlich; er ist keine Upload-Autorisierung:
+
+```bash
+python clip_pipeline.py --once
+python clip_pipeline.py --once --max-videos 2 --dry-run
+```
+
+Die Datei channels.txt benötigt pro YouTube-Kanal beide expliziten Flags: approved=true|rights_confirmed=true. Der Trockenlauf lädt autorisierte Videos herunter und erstellt ein Analyse-Manifest, rendert aber keine Clips.
 
 ## Twitch-Livestreams mitschneiden
 
