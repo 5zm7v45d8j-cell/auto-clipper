@@ -159,3 +159,21 @@ sie werden nicht allein durch den Besitz einer RTX-Karte automatisch aktiviert.
 ```bash
 python -m unittest discover -s tests -p test_pc_backend.py -v
 ```
+
+### RTX-Hardware-Encoding aktivieren
+
+Wenn dein FFmpeg-Build NVENC enthält und der NVIDIA-Treiber korrekt installiert ist,
+kannst du in deiner lokalen `.env` Folgendes setzen:
+
+```dotenv
+FFMPEG_VIDEO_ENCODER=h264_nvenc
+NVENC_PRESET=p5
+NVENC_CQ=20
+WHISPER_DEVICE=cuda
+WHISPER_COMPUTE_TYPE=float16
+```
+
+Whisper-CUDA nur aktivieren, wenn die installierte CUDA-/CTranslate2-Umgebung dazu passt.
+Für FFmpeg muss `h264_nvenc` in `ffmpeg -encoders` erscheinen. Ohne diese Voraussetzungen
+bleibt `libx264` der Standard. Die App wählt den Encoder nicht selbst; die Konfiguration
+liegt sicherheitshalber auf dem PC.
