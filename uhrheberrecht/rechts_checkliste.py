@@ -9,7 +9,7 @@ Rechtsberatung. Sie erteilt keine Veröffentlichungsgenehmigung.
 RECHTS_CHECKLISTE: dict[str, dict[str, object]] = {
     "1": {
         "titel": "1. Ausdrückliche Erlaubnis / Lizenz",
-        "kurz": "Nachweisbare schriftliche Freigabe vom Rechteinhaber oder Management.",
+        "kurz": "Dokumentierte Lizenz oder Erlaubnis des Rechteinhabers beziehungsweise Managements; Umfang separat prüfen.",
         "fragen": [
             "Liegt eine nachweisbare Erlaubnis des Rechteinhabers vor?",
             "Deckt sie Bearbeitung und das Erstellen von Clips ausdrücklich ab?",

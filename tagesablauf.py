@@ -24,13 +24,17 @@ def parse_args() -> argparse.Namespace:
     generate.add_argument("--min-len", type=float, default=30.0)
     generate.add_argument("--max-len", type=float, default=90.0)
 
-    sub.add_parser("pruefen", help="Interaktive Rechte- und Clipprüfung")
-    sub.add_parser("status", help="Warteschlangenstatus anzeigen")
-    sub.add_parser("trockenlauf", help="Uploads nur simulieren")
+    review = sub.add_parser("pruefen", help="Interaktive Rechte- und Clipprüfung")
+    review.add_argument("--queue", type=Path, default=Path("pending_approval.json"))
+    status = sub.add_parser("status", help="Warteschlangenstatus anzeigen")
+    status.add_argument("--queue", type=Path, default=Path("pending_approval.json"))
+    dry_run = sub.add_parser("trockenlauf", help="Uploads nur simulieren")
+    dry_run.add_argument("--queue", type=Path, default=Path("pending_approval.json"))
 
     upload = sub.add_parser("hochladen", help="Nach manueller Freigabe hochladen")
     upload.add_argument("--platforms", nargs="+", choices=["youtube", "tiktok"], default=["youtube", "tiktok"])
     upload.add_argument("--yt-privacy", choices=["private", "unlisted", "public"], default="private")
+    upload.add_argument("--queue", type=Path, default=Path("pending_approval.json"))
     upload.add_argument("--yes", action="store_true", help="Zusätzliche Terminal-Bestätigung überspringen")
     return parser.parse_args()
 
@@ -49,13 +53,13 @@ def main() -> int:
         return run(command)
 
     if args.mode == "pruefen":
-        return run([sys.executable, "warten_auf_bestaetigung.py", "--interactive"])
+        return run([sys.executable, "warten_auf_bestaetigung.py", "--queue", str(args.queue), "--interactive"])
 
     if args.mode == "status":
-        return run([sys.executable, "warten_auf_bestaetigung.py", "--list"])
+        return run([sys.executable, "warten_auf_bestaetigung.py", "--queue", str(args.queue), "--list"])
 
     if args.mode == "trockenlauf":
-        return run([sys.executable, "social_uploader.py"])
+        return run([sys.executable, "social_uploader.py", "--queue", str(args.queue)])
 
     if args.mode == "hochladen":
         if not args.yes:
@@ -64,7 +68,7 @@ def main() -> int:
                 print("Upload abgebrochen.")
                 return 0
         command = [sys.executable, "social_uploader.py", "--upload",
-                   "--platforms", *args.platforms, "--yt-privacy", args.yt_privacy]
+                   "--platforms", *args.platforms, "--yt-privacy", args.yt_privacy, "--queue", str(args.queue)]
         return run(command)
 
     return 2

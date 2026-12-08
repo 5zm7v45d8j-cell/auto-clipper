@@ -1,9 +1,11 @@
 import argparse
+import hashlib
 import json
 import logging
 import math
 import os
 import re
+import tempfile
 import subprocess
 import sys
 import urllib.parse
@@ -427,6 +429,65 @@ def render_clip(video: Path, spec: ClipSpec, cfg: ClipperConfig) -> None:
     subprocess.run(command, check=True)
 
 
+def update_approval_queue(queue_path: Path, specs: List[ClipSpec], streamer: str, source_video: Path) -> int:
+    """Add rendered clips to the manual-approval queue without resetting existing decisions."""
+    if queue_path.exists():
+        try:
+            queue = json.loads(queue_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Ungültige Freigabewarteschlange: {exc}") from exc
+    else:
+        queue = {"clips": []}
+
+    if not isinstance(queue, dict) or not isinstance(queue.get("clips", []), list):
+        raise ValueError("Freigabewarteschlange muss ein Objekt mit einer clips-Liste sein")
+
+    clips = queue.setdefault("clips", [])
+    if any(not isinstance(item, dict) for item in clips):
+        raise ValueError("Jeder Eintrag in der Freigabewarteschlange muss ein Objekt sein")
+    existing_ids = {str(item.get("clip_id")) for item in clips if item.get("clip_id")}
+    added = 0
+    source_key = str(source_video.resolve())
+    for spec in specs:
+        identity = f"{source_key}|{spec.output_file}"
+        clip_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+        if clip_id in existing_ids:
+            continue
+        clips.append({
+            "clip_id": clip_id,
+            "streamer": streamer,
+            "start": spec.start,
+            "end": spec.end,
+            "duration": spec.duration,
+            "peak_timestamp": spec.peak_timestamp,
+            "score": spec.score,
+            "output_file": spec.output_file,
+            "title": spec.title,
+            "description": spec.description,
+            "tags": spec.tags,
+            "approval_status": "pending_approval",
+            "rights_confirmed": False,
+            "uploaded_targets": [],
+        })
+        existing_ids.add(clip_id)
+        added += 1
+
+    queue_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=queue_path.parent, prefix=f".{queue_path.name}.", suffix=".tmp", delete=False) as temporary:
+            temporary_name = temporary.name
+            json.dump(queue, temporary, ensure_ascii=False, indent=2)
+            temporary.write("\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_name, queue_path)
+    finally:
+        if temporary_name and os.path.exists(temporary_name):
+            os.unlink(temporary_name)
+    return added
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Auto-Clipper: lokale Analyse, Transkript, Gemini-Webrecherche und Claude-Metadaten")
     parser.add_argument("input_video", nargs="?", type=Path, help="Lokale, zur Bearbeitung freigegebene Video-/VOD-Datei")
@@ -440,6 +501,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-transcript", action="store_true", help="Whisper-Transkription überspringen")
     parser.add_argument("--no-vertical", action="store_true")
     parser.add_argument("--list-streamers", action="store_true")
+    parser.add_argument("--queue-file", type=Path, default=Path("pending_approval.json"), help="JSON-Warteschlange für manuelle Clip-Freigaben")
     parser.add_argument("--dry-run", action="store_true", help="Manifest schreiben, nicht rendern")
     return parser.parse_args()
 
@@ -502,6 +564,8 @@ def main() -> int:
         for spec in specs:
             logger.info("Rendere Clip #%d (%.1f-%.1fs)", spec.index, spec.start, spec.end)
             render_clip(args.input_video, spec, cfg)
+            added = update_approval_queue(args.queue_file, [spec], args.streamer, args.input_video)
+            logger.info("Clip #%d gerendert; %d neuer Eintrag in %s", spec.index, added, args.queue_file)
         return 0
     except (RuntimeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         logger.error("Verarbeitung abgebrochen: %s", exc)
