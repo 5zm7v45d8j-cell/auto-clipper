@@ -1,0 +1,17 @@
+name: AutoClipper
+options:
+  bundleIdPrefix: com.autoclipper
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  AutoClipper:
+    type: application
+    platform: iOS
+    sources:
+      - AutoClipper
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.autoclipper.ios
+        SWIFT_VERSION: "5.9"
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        TARGETED_DEVICE_FAMILY: "1"
