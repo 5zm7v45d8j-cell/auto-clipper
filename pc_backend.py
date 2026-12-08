@@ -175,7 +175,7 @@ def list_clips():
     queue = _read_queue()
     return {"clips": [
         {key: item.get(key) for key in (
-            "clip_id", "streamer", "start", "end", "duration", "score", "output_file",
+            "clip_id", "streamer", "start", "end", "duration", "score",
             "title", "approval_status", "rights_confirmed", "uploaded_targets"
         )}
         for item in queue["clips"] if isinstance(item, dict)
