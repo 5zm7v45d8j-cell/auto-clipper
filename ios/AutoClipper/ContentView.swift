@@ -2,7 +2,7 @@ import SwiftUI
 import PhotosUI
 
 struct ContentView: View {
-    @AppStorage("backendURL") private var backendURL = "http://100.x.y.z:8000"
+    @AppStorage("backendURL") private var backendURL = "https://pc-name.tailnet.ts.net"
     @State private var apiToken = KeychainStore.load()
     @State private var jobs: [Job] = []
     @State private var clips: [Clip] = []
