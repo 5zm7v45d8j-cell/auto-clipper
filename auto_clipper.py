@@ -500,7 +500,24 @@ def build_clip_specs(candidates: List[HighlightCandidate], duration: float, outp
     return specs
 
 
+def video_encoder_args(cfg: ClipperConfig) -> List[str]:
+    """Select a safe FFmpeg encoder; NVENC is opt-in for supported NVIDIA GPUs."""
+    encoder = os.getenv("FFMPEG_VIDEO_ENCODER", "libx264").strip().lower()
+    if encoder == "libx264":
+        return ["-c:v", "libx264", "-preset", cfg.preset, "-crf", str(cfg.crf)]
+    if encoder == "h264_nvenc":
+        preset = os.getenv("NVENC_PRESET", "p5").strip().lower()
+        quality = os.getenv("NVENC_CQ", "20").strip()
+        if preset not in {"p1", "p2", "p3", "p4", "p5", "p6", "p7"}:
+            raise ValueError("NVENC_PRESET muss p1 bis p7 sein.")
+        if not quality.isdigit() or not 0 <= int(quality) <= 51:
+            raise ValueError("NVENC_CQ muss eine Zahl zwischen 0 und 51 sein.")
+        return ["-c:v", "h264_nvenc", "-preset", preset, "-cq", quality, "-b:v", "0"]
+    raise ValueError("FFMPEG_VIDEO_ENCODER muss libx264 oder h264_nvenc sein.")
+
+
 def render_clip(video: Path, spec: ClipSpec, cfg: ClipperConfig) -> None:
+    encoder_args = video_encoder_args(cfg)
     if cfg.vertical_9_16:
         width, height = cfg.target_width, cfg.target_height
         filters = (
@@ -509,12 +526,11 @@ def render_clip(video: Path, spec: ClipSpec, cfg: ClipperConfig) -> None:
             "[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[vout]"
         )
         command = ["ffmpeg", "-y", "-v", "error", "-ss", f"{spec.start:.3f}", "-i", str(video), "-t", f"{spec.duration:.3f}",
-                   "-filter_complex", filters, "-map", "[vout]", "-map", "0:a?", "-c:v", "libx264", "-preset", cfg.preset,
-                   "-crf", str(cfg.crf), "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", spec.output_file]
+                   "-filter_complex", filters, "-map", "[vout]", "-map", "0:a?"] + encoder_args + [
+                   "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", spec.output_file]
     else:
-        command = ["ffmpeg", "-y", "-v", "error", "-ss", f"{spec.start:.3f}", "-i", str(video), "-t", f"{spec.duration:.3f}",
-                   "-c:v", "libx264", "-preset", cfg.preset, "-crf", str(cfg.crf), "-c:a", "aac", "-b:a", "128k",
-                   "-movflags", "+faststart", spec.output_file]
+        command = ["ffmpeg", "-y", "-v", "error", "-ss", f"{spec.start:.3f}", "-i", str(video), "-t", f"{spec.duration:.3f}"] + encoder_args + [
+                   "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", spec.output_file]
     subprocess.run(command, check=True)
 
 
