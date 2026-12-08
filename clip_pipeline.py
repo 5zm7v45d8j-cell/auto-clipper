@@ -10,6 +10,19 @@ from urllib.parse import urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 
+
+def load_dotenv(env_path: Path = BASE_DIR / ".env") -> None:
+    if not env_path.is_file():
+        return
+    for raw in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ClipPipeline")
 
@@ -43,36 +56,6 @@ def approved_channels(path: Path) -> List[str]:
         if url.rstrip("/") not in channels:
             channels.append(url.rstrip("/"))
     return channels
-
-
-def search_via_youtube_api(query: str, max_results: int = 10) -> List[dict]:
-    """Optional YouTube-Data-API search. Returns [] if no API key exists."""
-    api_key = os.getenv("YOUTUBE_API_KEY")
-    if not api_key:
-        logger.info("YOUTUBE_API_KEY nicht gesetzt; verwende yt-dlp-Kanalauflistung.")
-        return []
-
-    try:
-        from googleapiclient.discovery import build
-    except ImportError:
-        logger.warning("google-api-python-client ist nicht installiert.")
-        return []
-
-    service = build("youtube", "v3", developerKey=api_key)
-    response = (
-        service.search()
-        .list(q=query, type="video", part="snippet", maxResults=max_results, order="date")
-        .execute()
-    )
-    return [
-        {
-            "id": item["id"]["videoId"],
-            "title": item["snippet"].get("title", ""),
-            "published": item["snippet"].get("publishedAt", ""),
-            "url": f"https://www.youtube.com/watch?v={item['id']['videoId']}",
-        }
-        for item in response.get("items", [])
-    ]
 
 
 def search_via_ytdlp(channel_url: str, max_results: int) -> List[dict]:
@@ -189,6 +172,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    load_dotenv()
     args = parse_args()
     if not 1 <= args.max_videos <= 20 or not 0 <= args.min_score <= 1:
         logger.error("--max-videos muss 1-20 und --min-score 0-1 sein.")
@@ -208,8 +192,11 @@ def main() -> int:
 
     for channel in channels:
         logger.info("Verarbeite freigegebenen Kanal: %s", channel)
-        api_results = search_via_youtube_api(channel.rstrip("/").rsplit("/", 1)[-1].lstrip("@"), args.max_videos)
-        videos = api_results or search_via_ytdlp(channel, args.max_videos)
+        try:
+            videos = search_via_ytdlp(channel, args.max_videos)
+        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+            logger.error("Kanalvideos konnten nicht geladen werden: %s", exc)
+            continue
 
         for video in videos:
             downloaded = download_video(video["url"], args.downloads)
